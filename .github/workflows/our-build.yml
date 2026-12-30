@@ -1,0 +1,54 @@
+name: Our build (Android and iOS)
+
+# This fork's own: builds the Android and iOS libraries of the version in gradle.properties as a local
+# Maven folder and keeps it as an artifact. Publishes nothing. Runs on a push to our-build only.
+on:
+  push:
+    branches: [our-build]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with: { java-version: '17', distribution: 'temurin' }
+      - uses: ./.github/actions/setup-gradle-cached
+      - uses: ./.github/actions/setup-filament-libs
+        with: { targets: 'ios-arm64 ios-simulator-arm64' }
+      - uses: ./.github/actions/setup-filament-libs
+        with: { targets: 'android-arm64-v8a android-armeabi-v7a android-x86_64 android-x86' }
+      - name: Install NDK + CMake
+        run: |
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKM" --licenses > /dev/null
+          prop() { sed -n "s/^$1=//p" gradle.properties; }
+          "$SDKM" "ndk;$(prop ndkVersion)" "cmake;$(prop androidCmakeVersion)" > /dev/null
+      - name: List the tasks
+        run: |
+          tasks=(:jni:publishToMavenLocal :android:publishToMavenLocal)
+          for m in filament filament-utils gltfio filament-compose; do
+            for p in KotlinMultiplatform Android IosArm64 IosSimulatorArm64; do
+              tasks+=(":kotlin:$m:publish${p}PublicationToMavenLocal")
+            done
+          done
+          echo "TASKS=${tasks[*]}" >> "$GITHUB_ENV"
+          ./gradlew -Dmaven.repo.local="$PWD/out" ${tasks[*]} --dry-run | grep -E "^:" | sort > planned.txt
+          wc -l planned.txt
+          grep -iE "wasm|desktop" planned.txt || true
+      - name: Build
+        run: ./gradlew -Dmaven.repo.local="$PWD/out" $TASKS
+      - name: Add up
+        run: |
+          (cd out && find . -type f ! -name 'maven-metadata*' | sort | xargs shasum -a 256) > SHA256SUMS
+          mv SHA256SUMS out/
+          du -sh out && find out -name '*.aar' -o -name '*.klib' | xargs ls -l
+      - uses: actions/upload-artifact@v7
+        with:
+          name: filament-kmp-maven
+          path: out/
+          if-no-files-found: error
