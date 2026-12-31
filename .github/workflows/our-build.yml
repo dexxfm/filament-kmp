@@ -2,6 +2,7 @@ name: Our build (Android and iOS)
 
 # This fork's own: builds the Android and iOS libraries of the version in gradle.properties as a local
 # Maven folder and keeps it as an artifact. Publishes nothing. Runs on a push to our-build only.
+# Upstream's pages.yml and publish.yml are left out of this branch: a release here is a plain zip, no website and no Maven Central.
 on:
   push:
     branches: [our-build]
